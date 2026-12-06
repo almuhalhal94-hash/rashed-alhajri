@@ -83,6 +83,7 @@
         <div class="stat"><b>${n(D.series.length)}</b><span>سلسلة وبرنامجاً</span></div>
       </div>
     </section>
+    ${motionBanner()}
     ${h.length ? `<section class="section"><div class="section-head"><h2>أكمل من حيث توقفت</h2></div>
       <div class="continue">${h.slice(0, 10).map(x => card(byId[x.id])).join("")}</div></section>` : ""}
     <section class="section">
@@ -161,6 +162,53 @@
     const b = $("#inst2"); if (b) b.onclick = doInstall;
   }
 
+  /* ---------- خطب بالموشن ---------- */
+  const M = window.MOTION || { groups: [], dur: {} };
+  const mItems = M.groups.flatMap(g => g.subs.flatMap(sb => sb.items.map(it => ({ ...it, g, sb }))));
+  const mById = Object.fromEntries(mItems.map(x => [x.id, x]));
+  const mSrc = id => `motion/${id}.mp4`, mPoster = id => `motion/${id}.jpg`;
+  const mCard = x => `<a class="mcard fade" href="#/motion/${x.id}">
+      <div class="mthumb"><img loading="lazy" src="${mPoster(x.id)}" alt="">${M.dur[x.id] ? `<span class="dur">${clock(M.dur[x.id])}</span>` : ""}<span class="mplay">${ICON.play}</span></div>
+      <h3>${esc(x.t)}</h3><div class="meta">${esc(x.kind || (x.g.k === "dhanb" ? x.sb.name.split(":")[1]?.trim() || x.g.name : x.g.name))}</div></a>`;
+  const motionBanner = () => mItems.length ? `<section class="section"><a class="motion-banner fade" href="#/motion">
+      <div><span class="kicker">جديد</span><h2>خطب بالموشن</h2><p>خطب ومحاضرات الشيخ مرسومةً بالموشن قرافيك، تتحرك مشاهدها مع كلامه، بمقاس الجوال.</p>
+      <span class="btn gold sm">${ICON.play} شاهد ${n(mItems.length)} مقطعاً</span></div>
+      <div class="mb-posters">${mItems.slice(0, 3).map(x => `<img src="${mPoster(x.id)}" alt="">`).join("")}</div></a></section>` : "";
+
+  function motionIndex() {
+    view.innerHTML = `<div class="page-head fade"><span class="kicker">مرئيات مرسومة</span><h1>خطب بالموشن</h1>
+      <p>خطب ومحاضرات الشيخ د. راشد الهاجري بصوته، مع مشاهد مرسومة تتحرك مع الكلام، وكلمات تظهر مع الصوت. ${n(mItems.length)} مقطعاً.</p></div>
+      ${M.groups.map(g => `<section class="section"><div class="section-head"><div><span class="kicker">${esc(g.desc)}</span><h2>${esc(g.name)}</h2></div></div>
+        ${g.subs.map(sb => `${sb.name ? `<h4 class="msub">${esc(sb.name)}</h4>` : ""}<div class="mgrid">${sb.items.map(it => mCard(mById[it.id])).join("")}</div>`).join("")}</section>`).join("")}
+      ${footer}`;
+  }
+
+  function motionWatch(id) {
+    const x = mById[id]; if (!x) return motionIndex();
+    const list = x.g.subs.flatMap(sb => sb.items).map(it => mById[it.id]);
+    const i = list.indexOf(x), nextX = list[i + 1];
+    view.innerHTML = `<div class="mwatch fade">
+      <div class="mplayer"><video id="mv" src="${mSrc(id)}" poster="${mPoster(id)}" controls playsinline preload="metadata"></video></div>
+      <div class="mwatch-info">
+        <a class="kicker" href="#/motion">خطب بالموشن · ${esc(x.g.name)}</a>
+        <h1>${esc(x.t)}</h1>
+        <div class="meta" style="color:var(--muted)">${x.sb.name ? esc(x.sb.name) + " · " : ""}${M.dur[id] ? mins(M.dur[id]) : ""}</div>
+        <div class="actions">
+          ${nextX ? `<a class="btn gold" href="#/motion/${nextX.id}">التالي ${ICON.next}</a>` : ""}
+          <button class="btn" id="mShare">${ICON.share} مشاركة</button>
+          <a class="btn" href="${mSrc(id)}" download="${esc(x.g.name + " - " + x.t)}.mp4">${ICON.share2} تحميل</a>
+        </div>
+        ${list.length > 1 ? `<div class="list" style="margin-top:22px">${list.map((y, j) => `<a class="row mrow${y === x ? " on" : ""}" href="#/motion/${y.id}">
+          <div class="thumb"><img loading="lazy" src="${mPoster(y.id)}" alt=""></div><div><h3>${esc(y.t)}</h3><div class="meta">${esc(y.sb.name || y.g.name)}</div></div><span class="num">${n(j + 1)}</span></a>`).join("")}</div>` : ""}
+      </div></div>${footer}`;
+    const v = $("#mv"); v.play().catch(() => { });
+    v.onended = () => { if (nextX) location.hash = `#/motion/${nextX.id}`; };
+    $("#mShare").onclick = async () => {
+      const url = location.href, text = `${x.t} — خطب بالموشن · الشيخ د. راشد الهاجري`;
+      try { if (navigator.share) await navigator.share({ title: text, text, url }); else { await navigator.clipboard.writeText(url); $("#mShare").textContent = "تم نسخ الرابط ✓"; } } catch { }
+    };
+  }
+
   /* ---------- المشغّل ---------- */
   let yt = null, ytReady = null;
   const loadYT = () => ytReady || (ytReady = new Promise(res => {
@@ -234,11 +282,13 @@
     if (location.hash.startsWith("#/watch")) bar.hidden = true;
     if (yt?.destroy) { try { yt.destroy(); } catch { } yt = null; }
     const [, a = "", b = "", c = ""] = decodeURIComponent(location.hash.slice(1)).split("/");
-    const tab = { "": "home", series: "series", search: "search", fav: "fav" }[a] || (a === "watch" ? "" : "");
+    const tab = { "": "home", series: "series", search: "search", fav: "fav", motion: "motion" }[a] || (a === "watch" ? "" : "");
     document.querySelectorAll(".tabbar a").forEach(x => x.classList.toggle("on", x.dataset.tab === (a === "watch" ? "" : tab)));
     if (a === "series" && b) seriesPage(b);
     else if (a === "series") seriesIndex();
     else if (a === "watch") watch(b, +c || 0);
+    else if (a === "motion" && b) motionWatch(b);
+    else if (a === "motion") motionIndex();
     else if (a === "search") searchPage(b);
     else if (a === "fav") favPage();
     else if (a === "install") installPage();
