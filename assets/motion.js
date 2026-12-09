@@ -22,5 +22,5 @@ window.MOTION = {
     { k: "nasheed", name: "أناشيد", desc: "أناشيد بلا معازف", subs: [
       { name: "", items: [{ id: "ramadan-rabeh", t: "في رمضان أنت الرابح", kind: "نشيد" }] } ] }
   ],
-  dur: {"ramadan-rabeh": 60.1, "salat-jamaa": 233.4, "dhanb-1-1": 181.6, "dhanb-1-2": 169.1, "dhanb-1-3": 267.8, "dhanb-2-1": 165.8, "dhanb-2-2": 160.2, "dhanb-2-3": 225.2, "dhanb-2-4": 147.6, "dhanb-3-1": 182.4, "dhanb-3-2": 141.7, "dhanb-3-3": 172.8, "dhanb-3-4": 147.0}
+  dur: {"ramadan-rabeh": 60.1, "salat-jamaa": 233.4, "dhanb-1-1": 192.1, "dhanb-1-2": 180.3, "dhanb-1-3": 277.3, "dhanb-2-1": 176.6, "dhanb-2-2": 173.2, "dhanb-2-3": 238.7, "dhanb-2-4": 159.3, "dhanb-3-1": 191.3, "dhanb-3-2": 154.4, "dhanb-3-3": 182.9, "dhanb-3-4": 156.7}
 };
