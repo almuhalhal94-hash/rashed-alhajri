@@ -176,11 +176,44 @@
       <div class="mb-posters">${mItems.slice(0, 3).map(x => `<img src="${mPoster(x.id)}" alt="">`).join("")}</div></a></section>` : "";
 
   function motionIndex() {
-    view.innerHTML = `<div class="page-head fade"><span class="kicker">مرئيات مرسومة</span><h1>خطب بالموشن</h1>
-      <p>خطب ومحاضرات الشيخ د. راشد الهاجري بصوته، مع مشاهد مرسومة تتحرك مع الكلام، وكلمات تظهر مع الصوت. ${n(mItems.length)} مقطعاً.</p></div>
-      ${M.groups.map(g => `<section class="section"><div class="section-head"><div><span class="kicker">${esc(g.desc)}</span><h2>${esc(g.name)}</h2></div></div>
-        ${g.subs.map(sb => `${sb.name ? `<h4 class="msub">${esc(sb.name)}</h4>` : ""}<div class="mgrid">${sb.items.map(it => mCard(mById[it.id])).join("")}</div>`).join("")}</section>`).join("")}
-      ${footer}`;
+    /* تصميم «Wayfind»: لوحة محطة، اعتمده طلال 2026-12-09 */
+    const mFrame = id => `motion/frames/${id}.jpg`;
+    const W = id => `#/motion/${id}`;
+    const dh = M.groups.find(g => g.k === "dhanb"), jm = mById["salat-jamaa"], ns = mById["ramadan-rabeh"];
+    const sw = ["s1", "s2", "s3"];
+    const stName = sb => (sb.name.split(":")[1] || sb.name).trim(), stKh = sb => sb.name.split(":")[0].trim();
+    const first = dh ? mById[dh.subs[0].items[0].id] : mItems[0];
+    const durCell = id => { const t = Math.round(M.dur[id] || 0); return `<span class="big">${n(Math.floor(t / 60))}</span><span class="u">د</span> <span class="sm">${ar(String(t % 60).padStart(2, "0"))}</span><span class="u">ث</span>`; };
+    const board = dh ? dh.subs.map((sb, i) => `<li><span class="sq ${sw[i]}" aria-hidden="true"></span><span>${esc(stName(sb))}</span><b>${n(sb.items.length)} مقاطع</b></li>`).join("") : "";
+    const rows = dh ? dh.subs.map((sb, i) => sb.items.map(it => `<tr><td class="c-line"><span class="sq ${sw[i]}" aria-hidden="true"></span>${esc(stKh(sb))}</td><td class="c-t"><a href="${W(it.id)}">${esc(it.t)}</a></td><td class="c-d">${durCell(it.id)}</td></tr>`).join("")).join("") : "";
+    const steps = dh ? dh.subs.map((sb, i) => `<li class="plate-step"><span class="n">${n(i + 1)}</span><b>${esc(stName(sb))}</b><span>${esc(stKh(sb))}، ${n(sb.items.length)} مقاطع</span><a href="${W(sb.items[0].id)}">ابدأ: ${esc(sb.items[0].t)}</a></li>`).join("") : "";
+    view.innerHTML = `<div class="wf fade">
+      <section class="wf-hero" aria-labelledby="wf-h1">
+        <div class="wf-hero-text">
+          <h1 id="wf-h1">اسمع الخطبة. وشوفها.</h1>
+          <p class="lead">خطب الشيخ د. راشد الهاجري بصوته، ومشاهد مرسومة تتحرك مع كلامه.</p>
+          <div class="wf-actions"><a class="wf-btn wf-btn--primary" href="${W(first.id)}">ابدأ السلسلة</a><a class="wf-btn" href="#/motion" data-jump="wf-board">كل المقاطع</a></div>
+        </div>
+        <div class="wf-hero-pic">
+          <a class="wf-photo" href="${W("dhanb-3-3")}" aria-label="شاهد: باب التوبة مفتوح"><img src="${mFrame("dhanb-3-3")}" alt="باب يفيض بالنور في مشهد ليلي مرسوم"></a>
+          ${dh ? `<div class="wf-card"><p class="wf-card-h">${esc(dh.name)}</p><ul class="wf-mini">${board}</ul>
+            <a class="wf-next" href="${W(first.id)}"><span>ابدأ من</span><b>${esc(first.t)}</b><span>${esc(stKh(first.sb))}، ${clock(M.dur[first.id])}</span></a>
+            <p class="wf-live"><span class="dot" aria-hidden="true"></span>${n(mItems.length)} مقطعًا متاحًا الآن</p></div>` : ""}
+        </div>
+      </section>
+      ${dh ? `<section class="wf-ink" id="wf-board" aria-labelledby="wf-bh">
+        <div class="wf-bhead"><h2 id="wf-bh">${esc(dh.name)}، كل المقاطع بالترتيب.</h2><p>اختر المقطع، والمدة جنبه.</p></div>
+        <table class="wf-board"><thead><tr><th scope="col">الخطبة</th><th scope="col">المقطع</th><th scope="col" class="c-d">المدة</th></tr></thead><tbody>${rows}</tbody></table>
+      </section>
+      <section class="wf-route" aria-labelledby="wf-rh"><h2 id="wf-rh">الطريق في ثلاث محطات.</h2><ol class="wf-steps">${steps}</ol></section>` : ""}
+      ${jm ? `<section class="wf-sign" aria-labelledby="wf-jh">
+        <div class="wf-plate"><span class="k">محاضرة كاملة</span><span class="fig">${clock(M.dur[jm.id])}</span><span class="k">دقيقة</span></div>
+        <div class="wf-sign-text"><h2 id="wf-jh">${esc(jm.t)}</h2><p>محاضرة كاملة بالموشن.</p>
+          <div class="wf-actions"><a class="wf-btn wf-btn--primary" href="${W(jm.id)}">شاهد المحاضرة</a>${ns ? `<a class="wf-btn" href="${W(ns.id)}">نشيد: ${esc(ns.t)}</a>` : ""}</div></div>
+      </section>` : ""}
+    </div>${footer}`;
+    const j = view.querySelector("[data-jump]");
+    if (j) j.onclick = e => { e.preventDefault(); document.getElementById(j.dataset.jump).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); };
   }
 
   function motionWatch(id) {
