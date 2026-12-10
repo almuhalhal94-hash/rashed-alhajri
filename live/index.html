@@ -24,6 +24,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #ui button,#ui select,#ui input{font:700 1em Tajawal,sans-serif;color:#f4ecdf;background:rgba(20,12,22,.78);border:1px solid rgba(243,199,90,.45);border-radius:2em;padding:.45em 1.1em;cursor:pointer;backdrop-filter:blur(6px)}
 #ui input{cursor:text;width:16em;border-radius:.8em}
 #ui button:hover{background:rgba(60,36,30,.9)}
+#handBtn.on{background:#1e5a3a;border-color:#7dffb0}
 #mic.on{background:#8a2a1e;border-color:#ffb38a;box-shadow:0 0 0 .25em rgba(255,120,80,.25);animation:pulse 1.4s infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 .55em rgba(255,120,80,.05)}}
 #status{font-weight:500;opacity:.85;margin-inline-start:.4em}
@@ -59,12 +60,15 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
     <button id="sceneBtn">🌙 المشهد: مطفي</button>
     <select id="qual" title="سرعة أو جمال الرسم"><option value="claude-haiku-5-5">⚡ سريع</option><option value="claude-sonnet-5-5">🎨 أجمل (أبطأ)</option></select>
     <input id="gkey" type="password" placeholder="✨ الفهم الذكي: الصق مفتاح Claude أو Gemini هنا" style="width:17em">
+    <button id="handBtn" title="تحكّم بحركة اليد عبر الكاميرا">✋ الكاميرا</button>
     <button id="fs">⛶ ملء الشاشة</button>
+    <span id="handSt"></span>
     <span id="smartSt"></span>
     <span id="status"></span>
   </div>
   <div id="cmds"></div>
   <div id="svgBox"></div>
+  <video id="handPv" muted playsinline style="display:none;position:fixed;right:14px;bottom:14px;width:150px;border-radius:12px;transform:scaleX(-1);opacity:.75;z-index:60;border:2px solid #f6d27a66;pointer-events:none"></video>
   <div id="warn">التعرّف على الصوت يشتغل في Google Chrome أو Microsoft Edge. افتح الملف فيهم.</div>
 </div></div>
 <script>// https://github.com/topojson/topojson-client v3.1.0 Copyright 2019 Mike Bostock
@@ -517,6 +521,7 @@ function onSpeech(text,key,isFinal){
   if(isFinal&&SCENE_ON.test(nn.replace(LEAD,''))){setScene(true);board.on=0;hideDiagram();}
   else if(isFinal&&SCENE_OFF.test(nn.replace(LEAD,''))){setScene(false);}
   else if(isFinal&&worldCmd(nn)){}
+  else if(isFinal&&handVoice(nn)){}
   else if(heroCmd(text,key,isFinal)){}
   else if(smartOn()&&!demoTimer){smartEarly(text,key,isFinal);}
   else freeHandle(text,key,isFinal);
@@ -953,6 +958,7 @@ async function smartRun(){
   }catch(e){smartStatus('النت مقطوع؟ رجعت للوضع المجاني',1);fallbackFree(text);}
   smart.hist.push(text);smart.hist=smart.hist.slice(-8);smart.busy=false;if(smart.queue.length)setTimeout(smartRun,200);
 }
+function handCtx(){const h=window.hand;if(!h||!h.on||performance.now()-h.seen>1500)return '';const a=h.grab||window.actorAt(h.x,h.y);return `\nHand pointer (teacher is pointing): x=${h.x.toFixed(2)}, y=${h.y.toFixed(2)}${a?', over actor '+a.id:''}${board.on&&board.mode?', board shows '+board.mode:''}. Words like هني/هنا/هناك/ذي/هذا/هذي refer to what/where he points.`;}
 function mkExtractor(onObj){let buf='',i=0,start=-1,depth=0,inStr=false,esc=false,arr=false;
   return chunk=>{buf+=chunk;for(;i<buf.length;i++){const c=buf[i];
     if(!arr){if(c==='[')arr=true;continue;}
@@ -964,7 +970,7 @@ function mkExtractor(onObj){let buf='',i=0,start=-1,depth=0,inStr=false,esc=fals
 async function claudeRun(text){
   const body={model:($('#qual')&&$('#qual').value)||'claude-haiku-5-5',max_tokens:7000,stream:true,
     system:[{type:'text',text:SMART_SYS+'\n\nReply with ONLY the JSON object {"actions":[...]} and nothing else.',cache_control:{type:'ephemeral'}}],
-    messages:[{role:'user',content:`Recent sentences: ${JSON.stringify(smart.hist.slice(-6))}\nBoard now: ${boardSummary()}\nWorld: ${world.id||'none'}, weather: ${world.wantW||'none'}\nActors now: ${JSON.stringify(actors.filter(o=>!o.gone).map(o=>({id:o.id,label:o.label,x:+o.x.toFixed(2),y:+o.y.toFixed(2),motion:o.motion})))}\nLatest sentence: «${text}»`}]};
+    messages:[{role:'user',content:`Recent sentences: ${JSON.stringify(smart.hist.slice(-6))}\nBoard now: ${boardSummary()}\nWorld: ${world.id||'none'}, weather: ${world.wantW||'none'}\nActors now: ${JSON.stringify(actors.filter(o=>!o.gone).map(o=>({id:o.id,label:o.label,x:+o.x.toFixed(2),y:+o.y.toFixed(2),motion:o.motion})))}\nLatest sentence: «${text}»${handCtx()}`}]};
   let n=0;smart.boardTouched=false;
   try{
     const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':smart.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});
@@ -1157,6 +1163,22 @@ function actorSet(a){const id=String(a.id||a.label||a.emoji||'x');let o=actors.f
   if(a.size!==undefined)o.tsize=Math.max(.3,Math.min(3,+a.size||1));if(a.motion){o.motion=String(a.motion);o.mt=T;}
   if(a.say){o.say=String(a.say).slice(0,60);o.sayT=T;}if(a.flip)o.dir*=-1;}
 function actorRemove(id){if(!id||id==='all'){actors.forEach(o=>o.gone=T);return;}const o=actors.find(x=>x.id===id||x.label===id);if(o)o.gone=T;}
+window.actorAt=function(nx,ny){let best=null,bd=1e9;for(const o of actors){if(o.gone)continue;const dd=Math.hypot((o.x-nx)*W,(o.y-ny)*H);if(dd<150*o.size&&dd<bd){bd=dd;best=o;}}return best;};
+window.handPalm=function(){act({type:'clear',keepOn:0});hideDiagram();board.on=0;handFlash='✋ مسحت السبورة';handFlashT=T;};
+window.handSwipe=function(dir){const ks=Object.keys(WORLDS);let i=ks.indexOf(world.id);i=(i+dir+ks.length)%ks.length;if(stage.scene)setScene(false);setWorld(ks[i]);};
+let handFlash='',handFlashT=-9;
+function drawHand(){const h=window.hand;if(!h||!h.on||performance.now()-h.seen>500)return;const x=h.x*W,y=h.y*H;
+  ctx.save();glow(x,y,90,h.pinch?'120,255,170':'255,220,140',.45);ctx.lineWidth=5;ctx.strokeStyle=h.pinch?'#7dffb0':'#f6d27a';ctx.beginPath();ctx.arc(x,y,h.pinch?20:30,0,7);ctx.stroke();
+  ctx.fillStyle=h.pinch?'#7dffb0':'#fff';ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.fill();
+  if(h.palmT){const k=Math.min(1,(performance.now()-h.palmT)/1200);ctx.strokeStyle='#ff9a7a';ctx.lineWidth=8;ctx.beginPath();ctx.arc(x,y,48,-Math.PI/2,-Math.PI/2+k*6.283);ctx.stroke();}
+  const a=h.grab||window.actorAt(h.x,h.y);if(a){ctx.strokeStyle='rgba(125,255,176,.8)';ctx.setLineDash([10,8]);ctx.lineWidth=4;ctx.beginPath();ctx.arc(a.x*W,a.y*H,130*a.size,0,7);ctx.stroke();ctx.setLineDash([]);}
+  ctx.restore();}
+function drawHandFlash(){if(T-handFlashT>1.6)return;ctx.save();ctx.globalAlpha=Math.sin(Math.min(1,(T-handFlashT)/1.6)*Math.PI);ctx.font='700 56px Tajawal';ctx.textAlign='center';ctx.direction='rtl';ctx.fillStyle='#fff';ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=20;ctx.fillText(handFlash,960,180);ctx.restore();}
+// voice + pointing: «تعال هني» «حطه هنا» «روح منك»
+function handVoice(n){const h=window.hand;if(!h||!h.on)return false;const tgt=h.grab||h.lastAt||actors.filter(o=>!o.gone).slice(-1)[0];if(!tgt)return false;
+  if(/(تعال|روح|حطه|حطها|خله|خلها|وده|ودها|جيبه|جيبها|انقله|انقلها)\s*(هني|هنا|هنيه|هناك|هنياك|هنيك)/.test(n)){tgt.tx=h.x;tgt.ty=h.y;if(['walk','run','fly','swim','drive'].includes(tgt.motion))tgt.motion='still';return true;}
+  if(/(روح منك|روح من هني|اطلع برا|برا|ابعد|انقلع|اختف)/.test(n)){tgt.motion='walk';tgt.dir=tgt.x<.5?-1:1;setTimeout(()=>{tgt.gone=T;},2200);return true;}
+  return false;}
 function drawActors(){for(let i=actors.length-1;i>=0;i--){const o=actors[i];if(o.gone&&T-o.gone>.5){actors.splice(i,1);continue;}
   const im=iconImg(o.h);if(!im.complete||!im.naturalWidth)continue;
   if(o.tx!==undefined)o.x=lerp(o.x,o.tx,1-Math.exp(-DT*2.2));if(o.ty!==undefined)o.y=lerp(o.y,o.ty,1-Math.exp(-DT*2.2));if(o.tsize!==undefined)o.size=lerp(o.size,o.tsize,1-Math.exp(-DT*4));
@@ -1213,7 +1235,7 @@ function frame(now){
   if(stage.scene){drawLanterns();drawRain();drawFore();}else layer(1,()=>{for(const it of items)if(it.kind==='falcon')it.draw();drawParts();});drawMotes();
   if(stage.scene&&st.cool>.01){ctx.fillStyle=`rgba(40,60,110,${.16*st.cool})`;ctx.fillRect(0,0,W,H);}
   const v=ctx.createRadialGradient(960,560,500,960,560,1150);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,`rgba(0,0,0,${world.id?.3:.62})`);ctx.fillStyle=v;ctx.fillRect(0,0,W,H);
-  drawBoard();if(!board.on)drawRibbons();
+  drawBoard();if(!board.on)drawRibbons();drawHand();drawHandFlash();
   {const sb=$('#svgBox');const want=board.on&&board.mode==='diagram'&&board.a>.5;if(want)placeDiagram();sb.style.opacity=want?1:0;}
   requestAnimationFrame(frame);
 }
@@ -1221,5 +1243,50 @@ requestAnimationFrame(frame);
 </script>
 <div id="think" style="position:fixed;left:22px;bottom:22px;z-index:99;opacity:0;transition:opacity .2s;pointer-events:none;font:700 22px Tajawal,sans-serif;color:#f6d27a;background:rgba(20,14,30,.7);border:1px solid #f6d27a55;border-radius:30px;padding:.35em .9em;display:flex;gap:.35em;align-items:center"><span class="td"></span><span class="td" style="animation-delay:.15s"></span><span class="td" style="animation-delay:.3s"></span></div>
 <style>#think .td{width:10px;height:10px;border-radius:50%;background:#f6d27a;animation:tdp .9s infinite ease-in-out}@keyframes tdp{0%,100%{opacity:.25;transform:scale(.7)}50%{opacity:1;transform:scale(1.15)}}</style>
+
+<script type="module">
+// ---------- ✋ hand control via webcam (MediaPipe, runs locally, nothing uploaded) ----------
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
+const MODEL='https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/latest/gesture_recognizer.task';
+const hand=window.hand={on:false,ready:false,x:.5,y:.5,seen:0,pinch:false,grab:null,gesture:'',palmT:0,hist:[],lastSwipe:0,lastAt:null};
+let rec=null,video=null,stream=null,lastTs=-1;
+const btn=document.getElementById('handBtn'),pv=document.getElementById('handPv');
+function hs(t,err){const el=document.getElementById('handSt');if(el){el.textContent=t;el.style.color=err?'#ffb38a':'#9fe3b6';}}
+async function start(){
+  try{hs('يجهّز الكاميرا…');
+    if(!rec){const {FilesetResolver,GestureRecognizer}=await import(MP+'/vision_bundle.mjs');
+      const fs=await FilesetResolver.forVisionTasks(MP+'/wasm');
+      try{rec=await GestureRecognizer.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:'GPU'},runningMode:'VIDEO',numHands:1});}
+      catch(_){rec=await GestureRecognizer.createFromOptions(fs,{baseOptions:{modelAssetPath:MODEL,delegate:'CPU'},runningMode:'VIDEO',numHands:1});}}
+    stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'},audio:false});
+    video=pv;video.srcObject=stream;await video.play();pv.style.display='block';
+    hand.on=true;hand.ready=true;btn.classList.add('on');btn.textContent='✋ الكاميرا: شغّالة';hs('ارفع يدك قدام الكاميرا');loop();
+  }catch(e){console.warn(e);hs(/Permission|NotAllowed/i.test(e&&e.name+e.message)?'الكاميرا ممنوعة — اسمح لها من رمز القفل':'تعذّر تشغيل الكاميرا',1);stop();}}
+function stop(){hand.on=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;pv.style.display='none';btn.classList.remove('on');btn.textContent='✋ الكاميرا';if(hand.grab){hand.grab=null;}}
+btn.onclick=()=>hand.on?stop():start();
+const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function loop(){if(!hand.on)return;requestAnimationFrame(loop);
+  if(video.readyState<2)return;const ts=performance.now();if(ts<=lastTs)return;lastTs=ts;
+  let r;try{r=rec.recognizeForVideo(video,ts);}catch(_){return;}
+  const lm=r.landmarks&&r.landmarks[0];if(!lm){if(performance.now()-hand.seen>400){hand.pinch=false;if(hand.grab)hand.grab=null;}return;}
+  hand.seen=performance.now();
+  const g=(r.gestures&&r.gestures[0]&&r.gestures[0][0])||{};hand.gesture=g.score>.6?g.categoryName:'';
+  const tip=lm[8],size=d(lm[0],lm[9])||.1;
+  // map camera (mirrored) to screen with a margin so the whole screen is reachable
+  const mx=1-tip.x,my=tip.y;const nx=Math.min(1,Math.max(0,(mx-.15)/.7)),ny=Math.min(1,Math.max(0,(my-.12)/.6));
+  hand.x+= (nx-hand.x)*.45;hand.y+=(ny-hand.y)*.45;
+  const pinchD=d(lm[4],lm[8])/size;const was=hand.pinch;hand.pinch=hand.pinch?pinchD<.55:pinchD<.38;
+  // grab: pinch over an actor drags it
+  if(hand.pinch&&!was){const a=window.actorAt?window.actorAt(hand.x,hand.y):null;hand.grab=a;if(a){a.motion=a.motion==='walk'||a.motion==='run'||a.motion==='fly'||a.motion==='swim'?'still':a.motion;}}
+  if(!hand.pinch)hand.grab=null;
+  if(hand.grab){hand.grab.tx=hand.x;hand.grab.ty=hand.y;hand.lastAt=hand.grab;}
+  else{const a=window.actorAt?window.actorAt(hand.x,hand.y):null;if(a)hand.lastAt=a;}
+  // open palm held 1.2 s → clear the board (actors and world stay)
+  if(hand.gesture==='Open_Palm'){if(!hand.palmT)hand.palmT=performance.now();else if(performance.now()-hand.palmT>1200){hand.palmT=0;window.handPalm&&window.handPalm();}}else hand.palmT=0;
+  // swipe (fast sideways move of the whole hand) → next / previous world
+  const w=lm[0];hand.hist.push([performance.now(),1-w.x]);hand.hist=hand.hist.filter(h=>performance.now()-h[0]<320);
+  if(hand.hist.length>3&&performance.now()-hand.lastSwipe>1200&&!hand.pinch){const dx=hand.hist[hand.hist.length-1][1]-hand.hist[0][1];if(Math.abs(dx)>.38){hand.lastSwipe=performance.now();hand.hist=[];window.handSwipe&&window.handSwipe(dx>0?1:-1);}}
+}
+</script>
 </body>
 </html>
