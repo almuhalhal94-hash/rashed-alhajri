@@ -586,7 +586,7 @@ setTimeout(()=>{board.on=1;updSceneBtn();
 $('#sceneBtn').onclick=()=>{setScene(!stage.scene);if(stage.scene){board.on=0;hideDiagram();}else{board.on=1;}};
 $('#gkey').value=smart.key;smartStatus(smart.key?'✨ الفهم الذكي شغّال':'');
 $('#gkey').onkeydown=e=>e.stopPropagation();try{const q=localStorage.getItem('cl_model');if(q)$('#qual').value=q;}catch(_){}$('#qual').onchange=e=>{try{localStorage.setItem('cl_model',e.target.value);}catch(_){}};
-$('#gkey').onchange=e=>{smart.key=e.target.value.trim();try{localStorage.setItem('gem_key',smart.key);}catch(_){}smartStatus(smart.key?'✨ الفهم الذكي شغّال':'الوضع المجاني (كلمات)');};},0);
+$('#gkey').onchange=e=>{let v=e.target.value.trim();const m=v.match(/sk-ant-[A-Za-z0-9_\-]{20,}/);if(m)v=m[0];else{const g=v.match(/AIza[0-9A-Za-z_\-]{20,}/);if(g)v=g[0];else v=v.replace(/["'\s]/g,'');}e.target.value=v;smart.key=v;try{localStorage.setItem('gem_key',smart.key);}catch(_){}smartStatus(smart.key?'✨ الفهم الذكي شغّال':'الوضع المجاني (كلمات)');};},0);
 
 // =====================================================================
 //  Part 2: any word → drawing (OpenMoji library) + voice board
@@ -875,7 +875,7 @@ const SCENE_ON=/^(المشهد|افتح المشهد|شغل المشهد|اعر�
 
 // ---------- smart mode ----------
 const smart={key:'',model:'gemini-flash-latest',busy:false,queue:[],hist:[],lastErr:0};
-try{smart.key=localStorage.getItem('gem_key')||'';smart.model=localStorage.getItem('gem_model')||smart.model;}catch(_){}
+try{smart.key=localStorage.getItem('gem_key')||'';{const m=smart.key.match(/sk-ant-[A-Za-z0-9_\-]{20,}/);if(m)smart.key=m[0];}smart.model=localStorage.getItem('gem_model')||smart.model;}catch(_){}
 const SMART_SYS=`You are «المساعد المرئي», the live visual assistant shown on a classroom projector while a teacher (Islamic studies teacher in Bahrain, also teaches general topics) speaks Gulf Arabic. You receive his latest sentence (speech-to-text, may contain recognition mistakes: guess the intended words), recent sentences, and the current board state. Decide what the board should show and answer ONLY with JSON: {"actions":[...]}.
 
 PRIORITIES
