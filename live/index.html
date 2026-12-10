@@ -58,7 +58,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
     <button id="list">☰ الكلمات</button>
     <input id="type" placeholder="أو اكتب جملة واضغط Enter…">
     <button id="sceneBtn">🌙 المشهد: مطفي</button>
-    <select id="qual" title="سرعة أو جمال الرسم"><option value="claude-haiku-5-5">⚡ سريع</option><option value="claude-sonnet-5-5">🎨 أجمل (أبطأ)</option></select>
+    <select id="qual" title="سرعة أو جمال الرسم"><option value="claude-sonnet-5-5" selected>🎨 قوي (افتراضي)</option><option value="claude-opus-5-5">🧠 الأقوى (أبطأ)</option><option value="claude-haiku-5-5">⚡ سريع (أبسط)</option></select>
     <input id="gkey" type="password" placeholder="✨ الفهم الذكي: الصق مفتاح Claude أو Gemini هنا" style="width:17em">
     <button id="handBtn" title="تحكّم بحركة اليد عبر الكاميرا">✋ الكاميرا</button>
     <button id="fs">⛶ ملء الشاشة</button>
@@ -521,6 +521,7 @@ function onSpeech(text,key,isFinal){
   if(isFinal&&SCENE_ON.test(nn.replace(LEAD,''))){setScene(true);board.on=0;hideDiagram();}
   else if(isFinal&&SCENE_OFF.test(nn.replace(LEAD,''))){setScene(false);}
   else if(isFinal&&worldCmd(nn)){}
+  else if(isFinal&&story.on&&/^(وقف|اوقف|خلاص|بس|stop)( القصه| القصة)?$/.test(nn)){storyStop();}
   else if(isFinal&&handVoice(nn)){}
   else if(heroCmd(text,key,isFinal)){}
   else if(smartOn()&&!demoTimer){smartEarly(text,key,isFinal);}
@@ -530,9 +531,10 @@ function onSpeech(text,key,isFinal){
 }
 // boys' hand-made scenes fire instantly (no AI): «خلهم يتهاوشون» «تصالحوا» «سلموا» «صلوا»…
 const HERO_IDS=['fight','forgive','salam','pray','dua','walk','sit','stand'];
-const HERO_SKIP=new Set(['سلام','سلم','مرحبا','هلا','يا','رب','يارب','امين','آمين','جماعه','قيام','مشي','نور','قوم','قم']);
+const HERO_SKIP=new Set(['صلاه','صلاة','دعاء','دعا','سجود','ركوع','جماعه','عفو','سماح','صلح','خصام','زعل','محبه','مشي','سلام','سلم','مرحبا','هلا','يا','رب','يارب','امين','آمين','جماعه','قيام','مشي','نور','قوم','قم']);
 const heroDone={};
-function heroCmd(text,key,isFinal){const{hits,toks}=cmdHits(text);
+const STORY_RE=/(قصه|قصة|قصص|حكايه|حكاية|احك|احكي|احكيلي|فهمني|اشرح|علمني|عرفني|كيف|ليش|لماذا|متي|متى|بدايه|بداية|تاريخ|سيره|سيرة|فرضت|فرض)/;
+function heroCmd(text,key,isFinal){if(STORY_RE.test(norm(text)))return false;const{hits,toks}=cmdHits(text);
   const h=hits.filter(([c,i])=>HERO_IDS.includes(c.id)&&!HERO_SKIP.has(toks[i])&&!HERO_SKIP.has(toks[i].replace(/^ال/,'')));if(!h.length)return false;
   const last=isFinal?toks.length:toks.length-1;const ok=h.filter(([c,i])=>i<last);if(!ok.length)return !isFinal?false:false;
   heroDone[key]=heroDone[key]||{};let did=false;
@@ -540,6 +542,23 @@ function heroCmd(text,key,isFinal){const{hits,toks}=cmdHits(text);
     if(!stage.scene){setScene(true);board.on=0;hideDiagram();if(world.id)setWorld('none');}fire(c);did=true;}
   if(did)clearTimeout(earlyT);
   return did||!!heroDone[key];}
+// ---------- story mode: a sequence of full-screen scenes that plays by itself ----------
+const story={on:false,i:-1,scenes:[],t0:0,title:'',cap:'',capT:-9};
+function storyPlay(a){const sc=(a.scenes||[]).slice(0,14);if(!sc.length)return;story.on=true;story.scenes=sc;story.i=-1;story.title=String(a.title||'');act({type:'clear',keepOn:0});hideDiagram();board.on=0;if(story.title){handFlash=story.title;handFlashT=T;}story.next=T+(story.title?1.4:0);}
+function storyStop(){story.on=false;story.cap='';}
+function storyStep(){if(!story.on||T<story.next)return;story.i++;if(story.i>=story.scenes.length){story.on=false;story.capT=T;story.next=1e9;setTimeout(()=>{if(!story.on)story.cap='';},6000);return;}
+  const c=story.scenes[story.i];actorRemove('all');
+  if(c.scene_action){const cm=CMDS.find(x=>x.id===c.scene_action);if(cm){setScene(true);board.on=0;fire(cm);}}else{if(stage.scene)setScene(false);setWorld(String(c.world||'night'));}
+  setWeather(c.weather||'none');setTimeout(()=>{(c.actors||[]).slice(0,6).forEach((x,k)=>actorSet(Object.assign({id:'s'+story.i+'_'+k},x)));},350);
+  story.cap=String(c.caption||'');story.capT=T;const words=story.cap.split(/\s+/).length;story.next=T+Math.max(+c.seconds||0,3.5+words*.42);}
+function drawStoryCap(){storyStep();if(!story.cap)return;const u=T-story.capT;const a=cl(u/.5)*(story.on||u<6?1:cl(1-(u-6)));if(a<=0)return;
+  ctx.save();ctx.globalAlpha=a;ctx.font='700 50px Tajawal';ctx.direction='rtl';ctx.textAlign='center';ctx.textBaseline='middle';
+  const words=story.cap.split(/\s+/),lines=[];let ln='';for(const w of words){const t=ln?ln+' '+w:w;if(ctx.measureText(t).width>1500&&ln){lines.push(ln);ln=w;}else ln=t;}if(ln)lines.push(ln);
+  const shown=Math.floor(cl(u/Math.max(1,words.length*.16))*words.length);let cnt=0;
+  const bh=lines.length*66+40,by=120;ctx.fillStyle='rgba(14,9,22,.72)';ctx.beginPath();ctx.roundRect(160,by,1600,bh,28);ctx.fill();ctx.strokeStyle='rgba(246,210,122,.55)';ctx.lineWidth=3;ctx.stroke();
+  lines.forEach((l,i)=>{const ws=l.split(' ');const vis=ws.filter(()=>cnt++<shown).join(' ');ctx.fillStyle='#fff6e0';ctx.textAlign='right';const lw=ctx.measureText(l).width;ctx.fillText(vis,960+lw/2,by+20+33+i*66);});
+  if(story.on){ctx.font='600 26px Tajawal';ctx.fillStyle='rgba(246,210,122,.85)';ctx.textAlign='center';ctx.fillText(`المشهد ${story.i+1} من ${story.scenes.length}`,960,by+bh+28);}
+  ctx.restore();}
 const early={};let earlyT=null;
 function restAfter(sent,text){const b=text.trim().split(/\s+/).filter(Boolean);if(!sent)return b.join(' ');const k=sent.trim().split(/\s+/).filter(Boolean).length;return b.length>k?b.slice(k).join(' '):'';}
 function smartEarly(text,key,isFinal){clearTimeout(earlyT);
@@ -604,7 +623,7 @@ if(!SR)$('#warn').style.display='block';
 setTimeout(()=>{board.on=1;updSceneBtn();
 $('#sceneBtn').onclick=()=>{setScene(!stage.scene);if(stage.scene){board.on=0;hideDiagram();}else{board.on=1;}};
 $('#gkey').value=smart.key;smartStatus(smart.key?'✨ الفهم الذكي شغّال':'');
-$('#gkey').onkeydown=e=>e.stopPropagation();try{const q=localStorage.getItem('cl_model');if(q)$('#qual').value=q;}catch(_){}$('#qual').onchange=e=>{try{localStorage.setItem('cl_model',e.target.value);}catch(_){}};
+$('#gkey').onkeydown=e=>e.stopPropagation();try{const q=localStorage.getItem('cl_model2');if(q)$('#qual').value=q;}catch(_){}$('#qual').onchange=e=>{try{localStorage.setItem('cl_model2',e.target.value);}catch(_){}};
 $('#gkey').onchange=e=>{let v=e.target.value.trim();const m=v.match(/sk-ant-[A-Za-z0-9_\-]{20,}/);if(m)v=m[0];else{const g=v.match(/AIza[0-9A-Za-z_\-]{20,}/);if(g)v=g[0];else v=v.replace(/["'\s]/g,'');}e.target.value=v;smart.key=v;try{localStorage.setItem('gem_key',smart.key);}catch(_){}smartStatus(smart.key?'✨ الفهم الذكي شغّال':'الوضع المجاني (كلمات)');};},0);
 
 // =====================================================================
@@ -906,6 +925,9 @@ PRIORITIES
 3. Otherwise, whenever the sentence has ANY meaning (a fact, a thing, a feeling, an example, a story, a rule, weather, a place…) show something RIGHT AWAY: for a simple sentence an "icons" action with 1–3 fitting pictures (e.g. «الرياح قوية» → 🌬️ رياح، 🌳 شجرة); for a teaching point use board actions (title / bullets / table / diagram) instead. Do not mix icons with board actions in the same reply. The teacher wants every meaningful sentence to react on screen.
 4. Return {"actions":[]} ONLY for pure filler (يلا، طيب، اوكي، اسكت، انتبهوا) or something already shown. Never repeat what is already on the board.
 
+A request that contains a story / explanation of events ALWAYS gets the "story" action, even if it mentions prayer, fighting, etc.
+«مثّلها / مثّل لي / مثلها لي / مثّل» (act it out) about ANY topic = STORY MODE too: imagine how a great animator would act the topic out and do it without being told each scene. E.g. «زكاة الزروع والثمار، مثلها»: world garden, crops 🌾 growing (motion grow), a farmer 🧑‍🌾 walking and harvesting, a heap of produce, a caption with the ruling (العشر فيما سُقي بالمطر، ونصف العشر فيما سُقي بالآلة)، the farmer giving the share to a poor person, a happy ending. «زكاة الفطر»: Ramadan night → end of Ramadan → a family measuring a صاع of dates/rice before Eid prayer → handing it to the poor → Eid morning.
+SCIENCE / BODY / NATURE requests («الخلية النباتية»، «جسم الإنسان»، «الجهاز التنفسي»، «طلّع لي الرئتين/القلب») = one rich, accurate, detailed full-screen "diagram": organic shapes with <path>, realistic colours, 6–12 labelled parts with leader lines, title. When he then says «طلّع/كبّر/ورني الـX» draw a NEW diagram zoomed on that part with its own sub-parts labelled. Quality matters more than speed here.
 SPEED (very important, this is live): output the quick actions FIRST (title, icons, bullets, table) and a "diagram" LAST and only when it truly helps; keep diagrams simple (≤8 groups, short paths). No explanations, no extra keys.
 
 ACTIONS (use only these):
@@ -919,12 +941,15 @@ ACTIONS (use only these):
 {"type":"count","n":7,"emoji":"🍎","word":"تفاحات"}
 {"type":"icons","items":[{"emoji":"🦅","label":"صقر"}]}   floating pictures for concrete things (max 4)
 {"type":"diagram","svg":"<svg …>…</svg>"}           a hand-made drawing shown FULL SCREEN (see SVG rules)
-{"type":"world","id":"desert|classroom|sea|mosque|city|forest|space|mountain|garden|night|none"}   full-screen animated environment (instant). Use it whenever he wants to GO somewhere / a place / a setting.
+{"type":"world","id":"makkah|heaven|desert|classroom|sea|mosque|city|forest|space|mountain|garden|night|none"}   full-screen animated environment (instant). Use it whenever he wants to GO somewhere / a place / a setting.
 {"type":"weather","id":"rain|wind|snow|none"}       full-screen weather on top of everything (e.g. «الرياح شديدة» → wind)
 {"type":"actor","id":"camel1","emoji":"🐪","label":"جمل","x":0.3,"y":0.8,"size":1,"motion":"still|walk|run|jump|bounce|fly|swim|spin|dance|shake|grow|shrink|sleep|fall|drive|vanish","say":"…","flip":true}
       a character/object living on the full screen. Create it with emoji+label; later send ONLY id + the fields to change (e.g. «خل الجمل ينط» → {"type":"actor","id":"camel1","motion":"jump"}; «حطه يمين» → x 0.8; «كبره» → size 1.8; «خله يقول السلام عليكم» → say). x,y are 0–1 of the screen (y≈0.8 = on the ground). Up to 8 actors. Reuse ids from "Actors now".
 {"type":"actor_remove","id":"camel1|all"}
 {"type":"reset_all"}                               clear everything (board, actors, world)
+{"type":"story","title":"…","scenes":[{"world":"makkah|heaven|desert|night|mosque|…","weather":"rain|wind|snow|none","scene_action":"pray|dua|salam|fight|forgive|walk (optional: plays the hand-made boys scene instead of world+actors)","actors":[{"emoji":"🐪","label":"…","x":0.3,"y":0.8,"motion":"walk","say":"…"}],"caption":"one or two short narration sentences","seconds":7}]}
+      STORY MODE. Whenever he asks for a story / to narrate / explain how something began or happened / «فهمني» a topic with events (قصة، احكِ، كيف بدأ، متى فُرض، سيرة…), DO NOT answer with one picture: build a full story of 5–10 scenes in chronological order, from the very beginning to the end, each scene with a fitting world, moving actors and a narration caption, so it plays like a short animated film. Example «قصة فرض الصلاة»: the Prophet's ﷺ night journey from Makkah (world makkah, caption) → ascension to the heavens (world heaven, light ✨ actor) → the command of 50 prayers reduced to 5 (heaven, caption, counting icons) → return to Makkah → Jibril teaching the times (caption only) → «صلوا كما رأيتموني أصلي» → Muslims praying today (scene_action pray). Never show a person for a prophet, companion or angel — only light ✨, places, objects and captions. Keep captions accurate and simple; quote Quran/hadith only with exact well-known wording, otherwise narrate in your own words.
+{"type":"story_stop"}
 {"type":"style","target":"title|content","color":"#hex","scale":1.3}
 {"type":"clear"}                                   empty the board
 {"type":"scene","on":true|false}                   the illustrated night scene with two boys (only if he asks for it)
@@ -968,7 +993,7 @@ function mkExtractor(onObj){let buf='',i=0,start=-1,depth=0,inStr=false,esc=fals
     else if(c==='}'){depth--;if(depth===0&&start>=0){try{onObj(JSON.parse(buf.slice(start,i+1)));}catch(_){}start=-1;}}
   }return buf;};}
 async function claudeRun(text){
-  const body={model:($('#qual')&&$('#qual').value)||'claude-haiku-5-5',max_tokens:7000,stream:true,
+  const body={model:($('#qual')&&$('#qual').value)||'claude-sonnet-5-5',max_tokens:12000,stream:true,
     system:[{type:'text',text:SMART_SYS+'\n\nReply with ONLY the JSON object {"actions":[...]} and nothing else.',cache_control:{type:'ephemeral'}}],
     messages:[{role:'user',content:`Recent sentences: ${JSON.stringify(smart.hist.slice(-6))}\nBoard now: ${boardSummary()}\nWorld: ${world.id||'none'}, weather: ${world.wantW||'none'}\nActors now: ${JSON.stringify(actors.filter(o=>!o.gone).map(o=>({id:o.id,label:o.label,x:+o.x.toFixed(2),y:+o.y.toFixed(2),motion:o.motion})))}\nLatest sentence: «${text}»${handCtx()}`}]};
   let n=0;smart.boardTouched=false;
@@ -998,7 +1023,7 @@ function fallbackFree(text){const la=board.lastAct;board.lastAct=-99;freeHandle(
 const emojiHex=e=>[...e].map(c=>c.codePointAt(0).toString(16).toUpperCase()).filter(x=>x!=='FE0F').join('-');
 function hexFor(emoji,word){if(emoji){const h=emojiHex(emoji);if(SVGS[h])return h;const h2=h.split('-')[0];if(SVGS[h2])return h2;}if(word){const r=lexLookup(norm(word).split(' ')[0]);if(r)return r[0];}return null;}
 function smartAct(a){try{
-  if(a&&a.type&&!/^(icons|style|scene|scene_action|world|weather|actor|actor_remove)$/.test(a.type))smart.boardTouched=true;
+  if(a&&a.type&&!/^(icons|style|scene|scene_action|world|weather|actor|actor_remove|story|story_stop)$/.test(a.type))smart.boardTouched=true;
   switch(a.type){
     case'title':act({type:'title',text:String(a.text||'')});break;
     case'bullets':{const it=(a.items||[]).map(String);if(!a.append||board.mode!=='bullets'){act({type:'mode',mode:'bullets'});board.bullets=[];}it.forEach((t,i)=>setTimeout(()=>act({type:'bullet',text:t}),i*450));break;}
@@ -1016,7 +1041,9 @@ function smartAct(a){try{
     case'weather':setWeather(String(a.id||'none'));break;
     case'actor':actorSet(a);break;
     case'actor_remove':actorRemove(a.id);break;
-    case'reset_all':act({type:'clear',keepOn:0});hideDiagram();actorRemove('all');setWorld('none');setWeather('none');board.on=0;break;
+    case'story':storyPlay(a);break;
+    case'story_stop':storyStop();break;
+    case'reset_all':storyStop();act({type:'clear',keepOn:0});hideDiagram();actorRemove('all');setWorld('none');setWeather('none');board.on=0;break;
     case'style':{const st=board.style||(board.style={});const k=a.target==='title'?'t':'c';if(a.color&&/^#[0-9a-f]{3,8}$/i.test(a.color))st[k+'Col']=a.color;if(a.scale)st[k+'Sc']=Math.max(.5,Math.min(2,+a.scale||1));applyDiagramStyle();break;}
     case'clear':act({type:'clear',keepOn:1});boardOpen();hideDiagram();break;
     case'close':act({type:'close'});hideDiagram();break;
@@ -1053,7 +1080,7 @@ const WD={stars:[...Array(220)].map(()=>[WR()*W,WR()*H*.75,WR()*1.8+.4,WR()*6]),
   bld:[...Array(34)].map((_,i)=>[i*60+WR()*20-10,WR()*330+170,WR()*40+48]),
   trees:[...Array(26)].map((_,i)=>[i*80+WR()*50-30,WR()*.5+.75,WR()*6]),
   birds:[...Array(5)].map(()=>[WR()*W,WR()*300+90,WR()*.5+.7,WR()*6])};
-const WORLDS={desert:'الصحراء',classroom:'الصف',sea:'البحر',mosque:'المسجد',city:'المدينة',forest:'الغابة',space:'الفضاء',mountain:'الجبال',night:'ليل البر',garden:'المزرعة'};
+const WORLDS={makkah:'مكة المكرمة',heaven:'السماء',desert:'الصحراء',classroom:'الصف',sea:'البحر',mosque:'المسجد',city:'المدينة',forest:'الغابة',space:'الفضاء',mountain:'الجبال',night:'ليل البر',garden:'المزرعة'};
 const world={id:null,prev:null,a:0,t0:0,weather:null,wa:0,wantW:null};
 function setWorld(id){if(id==='none'||!id){if(world.id){world.prev=world.id;world.id=null;world.t0=T;}return;}
   if(!WORLDS[id]||id===world.id)return;world.prev=world.id;world.id=id;world.t0=T;
@@ -1081,6 +1108,17 @@ function treeS(x,y,s,c1,c2,sw){ctx.fillStyle='#4a3424';ctx.fillRect(x-9*s,y-90*s
 function pineS(x,y,s,col){ctx.fillStyle=col;for(let i=0;i<3;i++){ctx.beginPath();ctx.moveTo(x,y-(220-i*55)*s);ctx.lineTo(x-(60+i*22)*s,y-(90-i*40)*s);ctx.lineTo(x+(60+i*22)*s,y-(90-i*40)*s);ctx.fill();}ctx.fillRect(x-7*s,y-60*s,14*s,60*s);}
 
 const WDRAW={
+makkah(){skyG('#0b0f2a','#24204a','#5a3a5a');twinkle(160,.55);ctx.fillStyle='#fff6dc';ctx.beginPath();ctx.arc(1550,200,60,0,7);ctx.fill();ctx.fillStyle='#24204a';ctx.beginPath();ctx.arc(1574,186,54,0,7);ctx.fill();
+  const mt=(pts,col)=>{ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(0,H);for(const[x,y]of pts)ctx.lineTo(x,y);ctx.lineTo(W,H);ctx.fill();};
+  mt([[0,560],[220,430],[420,600],[640,470],[860,640],[1100,620],[1300,450],[1520,610],[1720,470],[1920,560]],'#1a1530');
+  mt([[0,700],[300,620],[560,720],[900,700],[1300,720],[1600,640],[1920,700]],'#231a35');
+  glow(960,760,520,'255,215,140',.35);ctx.fillStyle='#d9cdb8';ctx.beginPath();ctx.ellipse(960,900,760,120,0,0,7);ctx.fill();
+  ctx.fillStyle='#111';ctx.fillRect(860,620,200,250);ctx.fillStyle='#0a0a0a';ctx.beginPath();ctx.moveTo(860,620);ctx.lineTo(905,595);ctx.lineTo(1105,595);ctx.lineTo(1060,620);ctx.fill();ctx.beginPath();ctx.moveTo(1060,620);ctx.lineTo(1105,595);ctx.lineTo(1105,845);ctx.lineTo(1060,870);ctx.fill();
+  ctx.fillStyle='#d8b25a';ctx.fillRect(860,665,200,18);ctx.beginPath();ctx.moveTo(1060,665);ctx.lineTo(1105,640);ctx.lineTo(1105,658);ctx.lineTo(1060,683);ctx.fill();ctx.fillStyle='#c9a24a';ctx.fillRect(985,760,40,110);
+  for(let i=0;i<4;i++){const x=[200,470,1450,1720][i],h=260+(i%2)*40;ctx.fillStyle='#2b2140';ctx.fillRect(x-14,900-h,28,h);ctx.beginPath();ctx.moveTo(x-18,900-h);ctx.lineTo(x,900-h-50);ctx.lineTo(x+18,900-h);ctx.fill();glow(x,900-h-20,40,'255,220,150',.4);}},
+heaven(){const g=ctx.createRadialGradient(960,380,40,960,380,1100);g.addColorStop(0,'#fffbe6');g.addColorStop(.35,'#f6d98a');g.addColorStop(.75,'#7a5aa8');g.addColorStop(1,'#1c1540');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.translate(960,380);for(let i=0;i<24;i++){ctx.rotate(Math.PI*2/24);ctx.fillStyle=`rgba(255,250,220,${.08+.05*Math.sin(T*1.5+i)})`;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-40,-1200);ctx.lineTo(40,-1200);ctx.fill();}ctx.restore();
+  glow(960,380,260,'255,255,240',.9);for(let i=0;i<6;i++)cloud(((T*10+i*380)%(W+500))-250,760+(i%3)*90,1.4,.55,'255,248,235');},
 desert(){skyG('#f3b86a','#f7d59a','#f1c27d');glow(1450,300,420,'255,240,190',.55);ctx.fillStyle='#fff3cf';ctx.beginPath();ctx.arc(1450,300,92,0,7);ctx.fill();
   for(let i=0;i<4;i++)cloud((T*14+i*560)%(W+400)-200,150+i*35,.8,.25);
   hills(700,40,.004,1,'#e9b26a');hills(760,55,.003,3,'#dc9d55');camelS((T*38)%(W+600)-300,860,.75,'rgba(120,70,30,.9)');camelS((T*38)%(W+600)-520,870,.62,'rgba(120,70,30,.85)');
@@ -1140,6 +1178,7 @@ function drawWorlds(){world.a=lerp(world.a,1,1-Math.exp(-DT*2.2));const k=eo((T-
   if(world.prev&&k<1&&WDRAW[world.prev]){WDRAW[world.prev]();}else if(!world.id){drawNeutral();}
   if(world.id&&WDRAW[world.id]){ctx.save();ctx.globalAlpha=k;WDRAW[world.id]();ctx.restore();}
   else if(world.prev&&k<1){ctx.save();ctx.globalAlpha=k;drawNeutral();ctx.restore();}
+  if(story.on)return;
   if(world.id&&k<1){const lab=WORLDS[world.id];ctx.save();ctx.globalAlpha=Math.sin(k*Math.PI);ctx.textAlign='center';ctx.font='700 90px Amiri';ctx.fillStyle='#fff';ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=24;ctx.fillText(lab,960,200);ctx.restore();}
   if(world.id&&k>=1&&T-world.t0<3.2){const kk=1-cl((T-world.t0-1.1)/2);ctx.save();ctx.globalAlpha=kk;ctx.textAlign='center';ctx.font='700 90px Amiri';ctx.fillStyle='#fff';ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=24;ctx.fillText(WORLDS[world.id],960,200);ctx.restore();}}
 // voice: «روح الصحراء» / «خذنا البحر» / «انتقل للصف» … (instant, no AI needed)
@@ -1235,7 +1274,7 @@ function frame(now){
   if(stage.scene){drawLanterns();drawRain();drawFore();}else layer(1,()=>{for(const it of items)if(it.kind==='falcon')it.draw();drawParts();});drawMotes();
   if(stage.scene&&st.cool>.01){ctx.fillStyle=`rgba(40,60,110,${.16*st.cool})`;ctx.fillRect(0,0,W,H);}
   const v=ctx.createRadialGradient(960,560,500,960,560,1150);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,`rgba(0,0,0,${world.id?.3:.62})`);ctx.fillStyle=v;ctx.fillRect(0,0,W,H);
-  drawBoard();if(!board.on)drawRibbons();drawHand();drawHandFlash();
+  drawBoard();if(!board.on&&!story.on)drawRibbons();drawStoryCap();drawHand();drawHandFlash();
   {const sb=$('#svgBox');const want=board.on&&board.mode==='diagram'&&board.a>.5;if(want)placeDiagram();sb.style.opacity=want?1:0;}
   requestAnimationFrame(frame);
 }
