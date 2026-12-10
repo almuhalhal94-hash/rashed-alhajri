@@ -58,7 +58,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
     <button id="list">☰ الكلمات</button>
     <input id="type" placeholder="أو اكتب جملة واضغط Enter…">
     <button id="sceneBtn">🌙 المشهد: مطفي</button>
-    <select id="qual" title="سرعة أو جمال الرسم"><option value="claude-sonnet-5-5" selected>🎨 قوي (افتراضي)</option><option value="claude-opus-5-5">🧠 الأقوى (أبطأ)</option><option value="claude-haiku-5-5">⚡ سريع (أبسط)</option></select>
+    <select id="qual" title="سرعة أو جمال الرسم"><option value="claude-sonnet-5-5" selected>🎨 سريع + رسم قوي</option><option value="claude-opus-5-5">🧠 سريع + رسم الأقوى</option><option value="claude-haiku-5-5">⚡ سريع فقط</option></select>
     <input id="gkey" type="password" placeholder="✨ الفهم الذكي: الصق مفتاح Claude أو Gemini هنا" style="width:17em">
     <button id="handBtn" title="تحكّم بحركة اليد عبر الكاميرا">✋ الكاميرا</button>
     <button id="fs">⛶ ملء الشاشة</button>
@@ -544,9 +544,9 @@ function heroCmd(text,key,isFinal){if(STORY_RE.test(norm(text)))return false;con
   return did||!!heroDone[key];}
 // ---------- story mode: a sequence of full-screen scenes that plays by itself ----------
 const story={on:false,i:-1,scenes:[],t0:0,title:'',cap:'',capT:-9};
-function storyPlay(a){const sc=(a.scenes||[]).slice(0,14);if(!sc.length)return;story.on=true;story.scenes=sc;story.i=-1;story.title=String(a.title||'');act({type:'clear',keepOn:0});hideDiagram();board.on=0;if(story.title){handFlash=story.title;handFlashT=T;}story.next=T+(story.title?1.4:0);}
+function storyPlay(a,streaming){const sc=(a.scenes||[]).slice(0,14);if(!sc.length&&!streaming)return;story.streaming=!!streaming;story.on=true;story.scenes=sc;story.i=-1;story.title=String(a.title||'');act({type:'clear',keepOn:0});hideDiagram();board.on=0;if(story.title){handFlash=story.title;handFlashT=T;}story.next=T+(story.title?1.4:0);}
 function storyStop(){story.on=false;story.cap='';}
-function storyStep(){if(!story.on||T<story.next)return;story.i++;if(story.i>=story.scenes.length){story.on=false;story.capT=T;story.next=1e9;setTimeout(()=>{if(!story.on)story.cap='';},6000);return;}
+function storyStep(){if(!story.on||T<story.next)return;if(story.streaming&&story.i+1>=story.scenes.length)return;story.i++;if(story.i>=story.scenes.length){story.on=false;story.capT=T;story.next=1e9;setTimeout(()=>{if(!story.on)story.cap='';},6000);return;}
   const c=story.scenes[story.i];actorRemove('all');
   if(c.scene_action){const cm=CMDS.find(x=>x.id===c.scene_action);if(cm){setScene(true);board.on=0;fire(cm);}}else{if(stage.scene)setScene(false);setWorld(String(c.world||'night'));}
   setWeather(c.weather||'none');setTimeout(()=>{(c.actors||[]).slice(0,6).forEach((x,k)=>actorSet(Object.assign({id:'s'+story.i+'_'+k},x)));},350);
@@ -563,7 +563,7 @@ const early={};let earlyT=null;
 function restAfter(sent,text){const b=text.trim().split(/\s+/).filter(Boolean);if(!sent)return b.join(' ');const k=sent.trim().split(/\s+/).filter(Boolean).length;return b.length>k?b.slice(k).join(' '):'';}
 function smartEarly(text,key,isFinal){clearTimeout(earlyT);
   if(isFinal){const rest=restAfter(early[key]||'',text);if(rest&&!(early[key]&&FILLW.test(norm(rest))))smartSay(rest);delete early[key];return;}
-  earlyT=setTimeout(()=>{const rest=restAfter(early[key]||'',text);if(rest.split(/\s+/).length>=2){early[key]=text;smartSay(rest);}},750);}
+  earlyT=setTimeout(()=>{const rest=restAfter(early[key]||'',text);if(rest.split(/\s+/).length>=2){early[key]=text;smartSay(rest);}},550);}
 const FILLW=/^(يلا|طيب|اوكي|زين|خلاص|يعني|ها|اه|ايه|اي|نعم|\s)+$/;
 function freeHandle(text,key,isFinal){
   const{hits,toks}=cmdHits(text);fired[key]=fired[key]||{};const F=fired[key];
@@ -965,11 +965,11 @@ function boardSummary(){const b=board;const o={open:!!b.on,title:b.title||'',mod
   if(b.mode==='timeline')o.events=b.events.map(e=>[e.year,e.text]);if(b.mode==='map')o.map=b.map&&b.map.place;if(b.mode==='diagram')o.diagram='(a diagram is shown)';return JSON.stringify(o);}
 function smartStatus(t,err){const th=document.getElementById('think');if(th)th.style.opacity=/يفكر/.test(t)?1:0;const el=$('#smartSt');if(!el)return;el.textContent=t;el.style.color=err?'#ffb38a':'#f6c955';}
 function smartOn(){return !!smart.key;}
-function smartSay(text){smart.queue.push(text.trim());if(!smart.busy)setTimeout(smartRun,80);}
+function smartSay(text){smart.queue.push(text.trim());if(!smart.busy)setTimeout(smartRun,0);}
 async function smartRun(){
   if(smart.busy||!smart.queue.length)return;const text=smart.queue.splice(0).join(' ');smart.busy=true;smartStatus('✨ يفكر…');
   const body={systemInstruction:{parts:[{text:SMART_SYS}]},contents:[{role:'user',parts:[{text:`Recent sentences: ${JSON.stringify(smart.hist.slice(-6))}\nBoard now: ${boardSummary()}\nWorld: ${world.id||'none'}, weather: ${world.wantW||'none'}\nActors now: ${JSON.stringify(actors.filter(o=>!o.gone).map(o=>({id:o.id,label:o.label,x:+o.x.toFixed(2),y:+o.y.toFixed(2),motion:o.motion})))}\nLatest sentence: «${text}»`}]}],generationConfig:{responseMimeType:'application/json',temperature:.4,maxOutputTokens:8192}};
-  if(/^sk-ant-/.test(smart.key)){await claudeRun(text);smart.hist.push(text);smart.hist=smart.hist.slice(-8);smart.busy=false;if(smart.queue.length)setTimeout(smartRun,200);return;}
+  if(/^sk-ant-/.test(smart.key)){smart.busy=false;tierSay(text);smart.hist.push(text);smart.hist=smart.hist.slice(-8);if(smart.queue.length)setTimeout(smartRun,0);return;}
   try{
     let r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(smart.model)}:generateContent?key=${encodeURIComponent(smart.key)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(r.status===404&&smart.model!=='gemini-flash-lite-latest'){smart.model='gemini-flash-lite-latest';smart.busy=false;smart.queue.unshift(text);return smartRun();}
@@ -992,38 +992,56 @@ function mkExtractor(onObj){let buf='',i=0,start=-1,depth=0,inStr=false,esc=fals
     if(c==='{'){if(depth===0)start=i;depth++;}
     else if(c==='}'){depth--;if(depth===0&&start>=0){try{onObj(JSON.parse(buf.slice(start,i+1)));}catch(_){}start=-1;}}
   }return buf;};}
-async function claudeRun(text){
-  const body={model:($('#qual')&&$('#qual').value)||'claude-sonnet-5-5',max_tokens:12000,stream:true,
-    system:[{type:'text',text:SMART_SYS+'\n\nReply with ONLY the JSON object {"actions":[...]} and nothing else.',cache_control:{type:'ephemeral'}}],
-    messages:[{role:'user',content:`Recent sentences: ${JSON.stringify(smart.hist.slice(-6))}\nBoard now: ${boardSummary()}\nWorld: ${world.id||'none'}, weather: ${world.wantW||'none'}\nActors now: ${JSON.stringify(actors.filter(o=>!o.gone).map(o=>({id:o.id,label:o.label,x:+o.x.toFixed(2),y:+o.y.toFixed(2),motion:o.motion})))}\nLatest sentence: «${text}»${handCtx()}`}]};
-  let n=0;smart.boardTouched=false;
-  try{
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':smart.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});
-    if(!r.ok){let msg='';try{msg=((await r.json()).error||{}).message||'';}catch(_){}
-      if(r.status===401)smartStatus('مفتاح Claude غير صحيح — انسخه من جديد',1);
-      else if(/credit|balance|billing/i.test(msg))smartStatus('ما فيه رصيد — اشحن من Console › Billing',1);
-      else if(r.status===429)smartStatus('ضغط طلبات — ثواني ويرجع',1);
-      else if(r.status===529||r.status>=500)smartStatus('خوادم Claude مشغولة — جرب بعد شوي',1);
-      else smartStatus('خطأ ('+r.status+') '+msg.slice(0,60),1);
-      fallbackFree(text);return;}
-    const feed=mkExtractor(a=>{n++;smartAct(a);});let all='';
-    const ct=r.headers.get('content-type')||'';
-    if(r.body&&/event-stream/.test(ct)){const rd=r.body.getReader(),dec=new TextDecoder();let sse='';
-      for(;;){const{done,value}=await rd.read();if(done)break;sse+=dec.decode(value,{stream:true});let k;
-        while((k=sse.indexOf('\n'))>=0){const line=sse.slice(0,k).trim();sse=sse.slice(k+1);
-          if(!line.startsWith('data:'))continue;let ev;try{ev=JSON.parse(line.slice(5));}catch(_){continue;}
-          if(ev.type==='content_block_delta'&&ev.delta&&ev.delta.type==='text_delta')all=feed(ev.delta.text);}}}
-    else{const j=await r.json();all=feed((j.content||[]).filter(b=>b.type==='text').map(b=>b.text).join(''));}
-    if(!n){let out=null;try{out=JSON.parse(all);}catch(_){const m=(all||'').match(/\{[\s\S]*\}/);if(m)try{out=JSON.parse(m[0]);}catch(__){}}
-      const acts=out&&Array.isArray(out.actions)?out.actions:[];acts.forEach(a=>{n++;smartAct(a);});}
-    smartStatus(n?'✨ تم (Claude)':'✨ جاهز (Claude)');
-  }catch(e){if(!n){smartStatus('النت مقطوع؟ رجعت للوضع المجاني',1);fallbackFree(text);}}
-}
+// ---------- two-tier Claude: QUICK (Haiku) answers at once, DEEP (Sonnet/Opus) draws diagrams & stories in parallel ----------
+const QUICK_MODEL='claude-haiku-5-5';
+const DEEP_RE=/(قصه|قصة|حكايه|حكاية|احك|مثل|مثّل|ارسم|رسمه|رسمة|وضح|وضّح|اشرح|فهمني|علمني|جسم|خليه|خلية|جهاز|دوره|دورة|تركيب|اجزاء|أجزاء|مراحل|كيف|ليش|قلب|رئه|رئة|رئتين|الرئ|عضو|اعضاء|أعضاء|طلع لي|طلّع|كبر لي|خريطه ذهنيه|مخطط|بدايه|بداية|تاريخ|سيره|سيرة|فرض)/;
+const tiers={quick:{busy:false,q:[]},deep:{busy:false,q:[],ctrl:null}};
+function ctxMsg(text,extra){return `Recent sentences: ${JSON.stringify(smart.hist.slice(-6))}\nBoard now: ${boardSummary()}\nWorld: ${world.id||'none'}, weather: ${world.wantW||'none'}\nActors now: ${JSON.stringify(actors.filter(o=>!o.gone).map(o=>({id:o.id,label:o.label,x:+o.x.toFixed(2),y:+o.y.toFixed(2),motion:o.motion})))}${story.on?'\nA story is playing now.':''}\nLatest sentence: «${text}»${handCtx()}${extra||''}`;}
+const QUICK_ADD=`\n\nYOU ARE THE QUICK TIER (answer in under a second). Output only instant actions: title, bullets, table, chart, timeline, map, shape, count, icons, world, weather, actor, actor_remove, style, clear, scene, scene_action, story_stop, reset_all. NEVER output "diagram" or "story". If the request needs a real drawing, a science figure, an acted-out story or «مثّلها», output at most a short "title" (and a fitting "world" for a story) and add {"type":"deep"} — a stronger model will draw it right after you. Keep it to a few actions.`;
+const DEEP_ADD=`\n\nYOU ARE THE DEEP TIER. A quick model has already shown titles/simple items for this sentence. Output ONLY the rich part: a full-screen "diagram", or a story streamed as {"type":"story_start","title":"…"} followed by one {"type":"story_scene",…same fields as a story scene…} per scene (emit scenes one after another, the first one quickly). If nothing rich is needed, output {"actions":[]}.`;
+async function callClaude(model,add,text,onAct,maxTok,signal){
+  const body={model,max_tokens:maxTok,stream:true,
+    system:[{type:'text',text:SMART_SYS+'\n\nReply with ONLY the JSON object {"actions":[...]} and nothing else.',cache_control:{type:'ephemeral'}},{type:'text',text:add}],
+    messages:[{role:'user',content:ctxMsg(text)}]};
+  let n=0;const t0=performance.now();
+  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal,headers:{'content-type':'application/json','x-api-key':smart.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify(body)});
+  if(!r.ok){let msg='';try{msg=((await r.json()).error||{}).message||'';}catch(_){}const e=new Error(msg);e.status=r.status;throw e;}
+  const feed=mkExtractor(a=>{if(!n)lat.first.push(Math.round(performance.now()-t0));n++;onAct(a);});let all='';
+  const ct=r.headers.get('content-type')||'';
+  if(r.body&&/event-stream/.test(ct)){const rd=r.body.getReader(),dec=new TextDecoder();let sse='';
+    for(;;){const{done,value}=await rd.read();if(done)break;sse+=dec.decode(value,{stream:true});let k;
+      while((k=sse.indexOf('\n'))>=0){const line=sse.slice(0,k).trim();sse=sse.slice(k+1);
+        if(!line.startsWith('data:'))continue;let ev;try{ev=JSON.parse(line.slice(5));}catch(_){continue;}
+        if(ev.type==='content_block_delta'&&ev.delta&&ev.delta.type==='text_delta')all=feed(ev.delta.text);}}}
+  else{const j=await r.json();all=feed((j.content||[]).filter(b=>b.type==='text').map(b=>b.text).join(''));}
+  if(!n){let out=null;try{out=JSON.parse(all);}catch(_){const m=(all||'').match(/\{[\s\S]*\}/);if(m)try{out=JSON.parse(m[0]);}catch(__){}}
+    (out&&Array.isArray(out.actions)?out.actions:[]).forEach(a=>{n++;onAct(a);});}
+  return n;}
+const lat={first:[]};window.__lat=lat;
+function claudeErr(e,text){const st=e&&e.status,msg=(e&&e.message)||'';
+  if(st===401)smartStatus('مفتاح Claude غير صحيح — انسخه من جديد',1);else if(/credit|balance|billing/i.test(msg))smartStatus('ما فيه رصيد — اشحن من Console › Billing',1);
+  else if(st===429)smartStatus('ضغط طلبات — ثواني ويرجع',1);else if(st===529||st>=500)smartStatus('خوادم Claude مشغولة — جرب بعد شوي',1);
+  else if(st)smartStatus('خطأ ('+st+') '+msg.slice(0,60),1);else smartStatus('النت مقطوع؟ رجعت للوضع المجاني',1);fallbackFree(text);}
+function tierBusy(){smartStatus(tiers.quick.busy||tiers.deep.busy?'✨ يفكر…':'✨ تم (Claude)');}
+function tierSay(text){const deepModel=($('#qual')&&$('#qual').value)||'claude-sonnet-5-5';
+  if(deepModel===QUICK_MODEL){runOnly(text);return;}
+  const wantDeep=DEEP_RE.test(norm(text));runQuick(text,wantDeep);if(wantDeep)runDeep(text);}
+async function runOnly(text){const T_=tiers.quick;if(T_.busy){T_.q.push(text);return;}T_.busy=true;tierBusy();smart.boardTouched=false;
+  try{await callClaude(QUICK_MODEL,'',text,smartAct,9000);}catch(e){claudeErr(e,text);}T_.busy=false;tierBusy();if(T_.q.length)runOnly(T_.q.splice(0).join(' '));}
+async function runQuick(text,deepStarted){const T_=tiers.quick;if(T_.busy){T_.q.push([text,deepStarted]);return;}T_.busy=true;tierBusy();smart.boardTouched=false;let askDeep=false;
+  try{await callClaude(QUICK_MODEL,QUICK_ADD,text,a=>{if(a&&a.type==='deep'){askDeep=true;return;}if(a&&(a.type==='diagram'||a.type==='story'))return;smartAct(a);},1200);}catch(e){claudeErr(e,text);}
+  if(askDeep&&!deepStarted)runDeep(text);
+  T_.busy=false;tierBusy();if(T_.q.length){const items=T_.q.splice(0);runQuick(items.map(x=>x[0]).join(' '),items.some(x=>x[1]));}}
+async function runDeep(text){const T_=tiers.deep;if(T_.busy){T_.q=[text];return;}T_.busy=true;tierBusy();
+  const model=($('#qual')&&$('#qual').value)||'claude-sonnet-5-5';
+  try{await callClaude(model,DEEP_ADD,text,a=>{smartAct(a);},14000);}catch(e){if(e&&e.name!=='AbortError')claudeErr(e,'');}
+  story.streaming=false;T_.busy=false;tierBusy();if(T_.q.length){const t=T_.q.pop();T_.q=[];runDeep(t);}}
+async function claudeRun(text){tierSay(text);}
 function fallbackFree(text){const la=board.lastAct;board.lastAct=-99;freeHandle(text,'fb-'+Math.random(),true);if(board.lastAct===-99)board.lastAct=la;}
 const emojiHex=e=>[...e].map(c=>c.codePointAt(0).toString(16).toUpperCase()).filter(x=>x!=='FE0F').join('-');
 function hexFor(emoji,word){if(emoji){const h=emojiHex(emoji);if(SVGS[h])return h;const h2=h.split('-')[0];if(SVGS[h2])return h2;}if(word){const r=lexLookup(norm(word).split(' ')[0]);if(r)return r[0];}return null;}
 function smartAct(a){try{
-  if(a&&a.type&&!/^(icons|style|scene|scene_action|world|weather|actor|actor_remove|story|story_stop)$/.test(a.type))smart.boardTouched=true;
+  if(a&&a.type&&!/^(icons|style|scene|scene_action|world|weather|actor|actor_remove|story|story_stop|story_start|story_scene|deep)$/.test(a.type))smart.boardTouched=true;
   switch(a.type){
     case'title':act({type:'title',text:String(a.text||'')});break;
     case'bullets':{const it=(a.items||[]).map(String);if(!a.append||board.mode!=='bullets'){act({type:'mode',mode:'bullets'});board.bullets=[];}it.forEach((t,i)=>setTimeout(()=>act({type:'bullet',text:t}),i*450));break;}
@@ -1042,6 +1060,8 @@ function smartAct(a){try{
     case'actor':actorSet(a);break;
     case'actor_remove':actorRemove(a.id);break;
     case'story':storyPlay(a);break;
+    case'story_start':storyPlay({title:a.title,scenes:[]},true);break;
+    case'story_scene':if(story.on){story.scenes.push(a);}else{storyPlay({title:'',scenes:[a]},true);}break;
     case'story_stop':storyStop();break;
     case'reset_all':storyStop();act({type:'clear',keepOn:0});hideDiagram();actorRemove('all');setWorld('none');setWeather('none');board.on=0;break;
     case'style':{const st=board.style||(board.style={});const k=a.target==='title'?'t':'c';if(a.color&&/^#[0-9a-f]{3,8}$/i.test(a.color))st[k+'Col']=a.color;if(a.scale)st[k+'Sc']=Math.max(.5,Math.min(2,+a.scale||1));applyDiagramStyle();break;}
